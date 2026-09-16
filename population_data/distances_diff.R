@@ -9,100 +9,6 @@ all_geo2 <- st_read("../landscape/gadm/all_geo2.shp")
 states <- read_csv("../anthropogenic/data/state_info.csv")
 
 pop_records <- read_csv("data/population_records_1947-2025.csv")
-pop_records <- pop_records %>% filter(year >= 1985) %>%
-  mutate(period = case_when(year <= 1984 ~ 'p0',
-                            year >= 1985 & year <= 2010 ~ "p1",
-                            year >= 2011 ~ "p2"))
-
-states <- states %>% rename(new_lat = lat, new_lon = lon) %>% select(country, state, new_lat,new_lon)
-
-obs_per <-  pop_records %>% mutate(n = 1) %>% 
-  group_by(lat_coord,lon_coord,period) %>% summarize(sum_n = sum(n))
-
-obs_per2 <- obs_per %>% 
-  pivot_wider(names_from = period, values_from = sum_n) %>%  mutate_at(c('p1','p2'), ~replace_na(.,0)) %>% 
-  mutate(bin = case_when(p1 == 0 & p2 >= 1 ~ "2011-2025 only",
-                         p1 >= 1 & p2 == 0 ~ "1985-2010 only",
-                         p1 >= 1 & p2 >= 1 ~ "Both time periods"))
-
-unique(obs_per2$bin)
-
-obs_per2 %>% 
-  ggplot() + aes(x = lon_coord, y = lat_coord, color = bin, fill = bin) + geom_tile() +
-  theme_classic()
-
-pop_records2 <- merge(pop_records, obs_per2, all = TRUE)
-
-pop_records_old <- pop_records2 %>% filter(bin %ni% c("2011-2025 only")) %>% filter(year <= 2010)
-pop_records_new <- pop_records2 %>% filter(bin %in% c("2011-2025 only")) 
-
-new_ids <- dim(pop_records_new)[1]
-
-new_dist <- c()
-for(i in 1:new_ids){
-  new_ll <- pop_records_new[i,]
-  
-  dist_to_old <- distm(c(new_ll$lon, new_ll$lat), cbind(pop_records_old$lon, pop_records_old$lat))
-  
-  old_id <- which.min(dist_to_old)
-  
-  temp <- data.frame(new_lat = new_ll$lat, new_lon = new_ll$lon, new_year = new_ll$year,
-                     new_id = new_ll$manual_id, new_source = new_ll$source,
-             old_lat = pop_records_old$lat[old_id], old_lon = pop_records_old$lon[old_id], 
-             old_year = pop_records_old$year[old_id],
-             distm = dist_to_old[old_id])
-  
-  new_dist <- rbind(new_dist, temp)
-  
-}
-
-new_dist %>% 
-  ggplot() + aes(x = new_year, y = old_year, color = distm) + geom_point() + theme_classic()
-
-new_dist$new_lat <- round(new_dist$new_lat, 5)
-new_dist$new_lon <- round(new_dist$new_lon, 5)
-
-states$new_lat <- round(states$new_lat, 5)
-states$new_lon <- round(states$new_lon, 5)
-
-new_dist2 <- merge(new_dist,states, all.x = TRUE)
-new_dist2 <- new_dist2[!duplicated(new_dist2),]
-
-write_csv(new_dist2, "data/distance_to_p2_obs.csv")
-
-#new_year_prob <- new_dist2
-
-plt1 <- new_dist2 %>% filter(country != "Mexico") %>%
-  ggplot() + geom_sf(data = all_geo2, aes(geometry = geometry), fill = 'grey90', color = 'grey35')  + 
-  geom_point(aes(x = new_lon, y = new_lat, color = distm/1000)) +
-  theme_classic(base_size = 15) + 
-  scale_color_viridis_c("Distance (km)", option = 'plasma', trans = 'log10', labels = scales::comma) +
-  coord_sf(ylim = c(31.25,52.75), xlim = c(-128.125,-103.875))  + 
-  theme(legend.position = 'top') + 
-  xlab("Longitude") + ylab("Latitude") 
-
-plt2 <- new_dist2 %>% filter(country != "Mexico") %>%
-  ggplot() + aes(x = distm/1000) + geom_histogram() + 
-  theme_classic(base_size = 15) + xlab("Distance (km)") + ylab("Count")
-
-new_dist2 %>% filter(country != "Mexico") %>% 
-  ggplot() + aes(x = new_year-old_year, y = distm/1000) + geom_point() + theme_classic() +
-  xlab("Difference in year observed") +
-  ylab("Distance (km)") + 
-  scale_color_viridis_c("Distance (km)", option = 'plasma', trans = 'log10', labels = scales::comma) 
-
-pdf("figures/compare_four/p2_distance3.pdf", height = 6, width = 12)
-plot_grid(plt2, plt1, nrow = 1, align = 'h', rel_widths = c(1.2,1))
-dev.off()
-
-median(new_dist2[new_dist2$country!= "Mexico",]$distm/1000)
-max(new_dist2[new_dist2$country!= "Mexico",]$distm/1000)
-min(new_dist2[new_dist2$country!= "Mexico",]$distm/1000)
-
-###################
-###################
-
-pop_records <- read_csv("data/population_records_1947-2025.csv")
 
 xy <- SpatialPointsDataFrame(
   matrix(c(pop_records$lon,pop_records$lat), ncol=2), data.frame(ID=seq(1:length(pop_records$lon))),
@@ -148,8 +54,12 @@ ll_clust %>%
 clust_counts <- ll_clust %>% count(clust)
 
 dim(clust_counts)
+min(clust_counts$n)
+max(clust_counts$n)
 median(clust_counts$n)
 median(ll_clust$dist_cent)
+
+write_csv(ll_clust, "data/clustered_populations.csv")
 
 xy_cent <- SpatialPointsDataFrame(
   matrix(c(centroids_df$X,centroids_df$Y), ncol=2), data.frame(ID=centroids_df$clust),
@@ -181,12 +91,16 @@ median(cent_dist$dist)
 cent_dist %>% ggplot() + aes(x = dist) + geom_histogram() + theme_classic() +
   scale_x_log10()
 
+write_csv(cent_dist, "data/cluster_centroid_distances.csv")
+
 min_clust_observed <- ll_clust %>% 
   group_by(clust, X, Y) %>% summarize(min_year = min(year)) 
 
 min_clust_observed <- min_clust_observed %>% rename(lon = X, lat = Y)
 
+new_rate_all <- c()
 new_dist_all <- c()
+new_dist_p2 <- c()
 for(i in 1:dim(min_clust_observed)[1]){
   new_ll <- min_clust_observed[i,]
   
@@ -199,18 +113,47 @@ for(i in 1:dim(min_clust_observed)[1]){
     
     rate_to_old <- dist_to_old/(diff_year)
     
-    old_twenty <- order(rate_to_old)[1]
+    min_rate_id <- order(rate_to_old)[1]
     
-    temp <- data.frame(new_lat = new_ll$lat, new_lon = new_ll$lon, new_year = new_ll$min_year,
+    min_dist_id <- order(dist_to_old)[1]
+    
+    temp_rate <- data.frame(new_lat = new_ll$lat, new_lon = new_ll$lon, new_year = new_ll$min_year,
                        new_id = new_ll$clust,
-                       old_lat = temp_pop$lat[old_twenty], old_lon = temp_pop$lon[old_twenty], 
-                       old_year = temp_pop$min_year[old_twenty],
-                       distm = dist_to_old[old_twenty],
-                       diffyear = diff_year[old_twenty], 
-                       rate = rate_to_old[old_twenty],
-                       old_id = temp_pop$clust[old_twenty])
+                       old_lat = temp_pop$lat[min_rate_id], old_lon = temp_pop$lon[min_rate_id], 
+                       old_year = temp_pop$min_year[min_rate_id],
+                       distm = dist_to_old[min_rate_id],
+                       diffyear = diff_year[min_rate_id], 
+                       rate = rate_to_old[min_rate_id],
+                       old_id = temp_pop$clust[min_rate_id])
+    
+    
+    temp_dist <- data.frame(new_lat = new_ll$lat, new_lon = new_ll$lon, new_year = new_ll$min_year,
+                            new_id = new_ll$clust,
+                            old_lat = temp_pop$lat[min_dist_id], old_lon = temp_pop$lon[min_dist_id], 
+                            old_year = temp_pop$min_year[min_dist_id],
+                            distm = dist_to_old[min_dist_id],
+                            old_id = temp_pop$clust[min_dist_id])
+    
+    if (new_ll$min_year > 2010){
+      temp_pop2 <- temp_pop %>% filter(min_year <= 2010)
+      
+      dist_to_old_p2 <- distm(c(new_ll$lon, new_ll$lat), cbind(temp_pop2$lon, temp_pop2$lat))
+      
+      min_dist_p2 <- order(dist_to_old_p2)[1]
+      
+      temp_p2 <- data.frame(new_lat = new_ll$lat, new_lon = new_ll$lon, new_year = new_ll$min_year,
+                              new_id = new_ll$clust,
+                              old_lat = temp_pop2$lat[min_dist_p2], old_lon = temp_pop2$lon[min_dist_p2], 
+                              old_year = temp_pop2$min_year[min_dist_p2],
+                              distm = dist_to_old_p2[min_dist_p2],
+                              old_id = temp_pop2$clust[min_dist_p2])
+      
+      new_dist_p2 <- rbind(new_dist_p2, temp_p2)
+      
+    }
+    
   } else{
-    temp <- data.frame(new_lat = new_ll$lat, new_lon = new_ll$lon, new_year = new_ll$min_year,
+    temp_rate <- data.frame(new_lat = new_ll$lat, new_lon = new_ll$lon, new_year = new_ll$min_year,
                        new_id = new_ll$clust, 
                        old_lat = NA, old_lon = NA, 
                        old_year = NA,
@@ -218,11 +161,17 @@ for(i in 1:dim(min_clust_observed)[1]){
                        diffyear = NA, 
                        rate = NA,
                        old_id = NA)
+    
+    temp_dist <- data.frame(new_lat = new_ll$lat, new_lon = new_ll$lon, new_year = new_ll$min_year,
+                            new_id = new_ll$clust, 
+                            old_lat = NA, old_lon = NA, 
+                            old_year = NA,
+                            distm = NA,
+                            old_id = NA)
   }
   
-  
-  
-  new_dist_all <- rbind(new_dist_all, temp)
+  new_rate_all <- rbind(new_rate_all, temp_rate)
+  new_dist_all <- rbind(new_dist_all, temp_dist)
   
   if (i %% 1000 == 0){
     print(i)
@@ -233,54 +182,184 @@ new_dist_all <- new_dist_all %>% mutate(p2 = case_when(new_year < 1985 ~ "1947-1
                                        new_year >= 1985 & new_year <= 2010 ~ "1985-2010", 
                                        new_year >=2011 ~ "2011-2025")) 
 
+new_rate_all <- new_rate_all %>% mutate(p2 = case_when(new_year < 1985 ~ "1947-1984", 
+                                                       new_year >= 1985 & new_year <= 2010 ~ "1985-2010", 
+                                                       new_year >=2011 ~ "2011-2025")) 
+
 write_csv(new_dist_all, "data/distance_to_all_clust.csv")
+write_csv(new_rate_all, "data/rates_to_all_clust.csv")
+write_csv(new_dist_p2, "data/rates_to_p2_clust.csv")
 
+new_dist_all <- read_csv("data/distance_to_all_clust.csv")
+new_rate_all <- read_csv("data/rates_to_all_clust.csv")
+new_dist_p2 <- read_csv("data/rates_to_p2_clust.csv")
 
-p2_only_clust <- new_dist_all %>% filter(new_year > 2010, new_id %ni% c(211,179))
+###################
+#
+# RATES
+#
+###################
 
-median_val2 <- median(p2_only_clust$rate, na.rm=TRUE)
+p2_only_clust <- new_rate_all %>% filter(new_year > 2010, new_id %ni% c(211,179))
+
+median_rate2 <- median(p2_only_clust$rate, na.rm=TRUE)
 
 min(p2_only_clust$rate, na.rm=TRUE)/1000
 max(p2_only_clust$rate, na.rm=TRUE)/1000
 
-new_p2_meds <- p2_only_clust %>% drop_na(rate) %>% filter(rate>0) %>% mutate(n = 1) %>%
+new_p2_meds_rate <- p2_only_clust %>% drop_na(rate) %>% filter(rate>0) %>% mutate(n = 1) %>%
   group_by(p2) %>% summarize(median_rate = median(rate),
                              mean_rate = mean(rate),
                              sum_n = sum(n),
                              sd_rate = sd(rate),
                              q025 = quantile(rate, probs = 0.025),
+                             q05 = quantile(rate, probs = 0.05),
+                             q95 = quantile(rate, probs = 0.95),
                              q975 = quantile(rate, probs = 0.975)) %>% 
   mutate(se_rate = sd_rate/sqrt(sum_n))
 
-plt3 <- p2_only_clust %>% 
-  ggplot() + aes(x = rate/1000, fill = after_stat(x), color = after_stat(x)) + geom_histogram(bins = 30) +
-  theme_classic() +
+plt_rates <- p2_only_clust %>% 
+  ggplot() + aes(x = rate/1000, fill = after_stat(x), color = after_stat(x)) + geom_histogram(bins = 25) +
+  theme_bw(base_size = 15) +
   #scale_x_log10(breaks = c(1e-4, 1e-3, 1e-2, 1e-1, 1, 10), labels = c('0.0001','0.001', "0.01", "0.1", "1", '10'), limits = c(1e-2,11)) +
-  geom_vline(xintercept = median_val2/1000, linetype = 'dashed', color = 'red') +
-  xlab("Rate (km/year)") + ylab("Count") +
-  scale_fill_gradient2("km/year", low = "#fed98e", mid = "#ed5f4e", high = "black", midpoint = 5, limits = c(0,max(p2_only_clust$rate)*1.05/1000)) +
-  scale_color_gradient2("km/year", low = "#fed98e", mid = "#ed5f4e", high = "black", midpoint = 5, limits = c(0,max(p2_only_clust$rate)*1.05/1000)) +
+  geom_vline(xintercept = median_rate2/1000, linetype = 'dashed', color = 'red') +
+  xlab("Rate to new clusters (km/year)") + ylab("Count") +
+  scale_fill_gradient2("km/year", low = "#fed98e", mid = "#ed5f4e", high = "black", midpoint = 5, limits = c(0,max(p2_only_clust$rate)*1.01/1000)) +
+  scale_color_gradient2("km/year", low = "#fed98e", mid = "#ed5f4e", high = "black", midpoint = 5, limits = c(0,max(p2_only_clust$rate)*1.01/1000)) +
   theme(legend.position = 'none') +
-  geom_text(data = new_p2_meds[new_p2_meds$p2 == "2011-2025",], 
-            aes(x = 8, y = Inf,
+  geom_text(data = new_p2_meds_rate[new_p2_meds_rate$p2 == "2011-2025",], 
+            aes(x = 9, y = Inf,
                 label = paste0("Mean: ", 
                                round(mean_rate/1000,3), " \u00B1 ", 
                                round(se_rate/1000,3),
                                "\n95%: (", round(q025/1000,3),",", round(q975/1000,3), ")")),
             vjust = 1, color = 'black')
 
-plt4 <- p2_only_clust %>% 
+###################
+#
+# MAP
+#
+###################
+
+observed_before <- pop_records %>% filter(year <= 2010) %>% group_by(lat_coord,lon_coord) %>% 
+  count(lat_coord)
+
+poly_grid <- st_make_grid(st_bbox(c(xmin = -126.125, xmax = -102.875, ymin = 31.375, ymax = 51.675)),
+                          cellsize = 0.25, what = 'polygons')
+poly_grid <- st_sf(poly_grid)
+
+poly_grid$id <- 1:nrow(poly_grid)
+
+poly_coords <- st_coordinates(st_centroid(poly_grid))
+poly_grid$lat_coord <- poly_coords[,2]
+poly_grid$lon_coord <- poly_coords[,1]
+
+poly_grid2 <- merge(poly_grid, observed_before, all.x = TRUE)
+
+poly_grid2 %>% drop_na(n) %>% ggplot() + geom_sf(aes(geometry = poly_grid, color = n), fill = NA)
+
+poly_before <- poly_grid2 %>% drop_na(n) %>% select(-n) %>% rename(geometry = poly_grid)
+
+poly_before2 <- poly_before %>%
+  summarise(geometry = st_union(geometry)) %>% st_cast("POLYGON")
+
+poly_before2 %>% ggplot() + geom_sf(aes(geometry = geometry), color= 'red', fill = NA)
+
+poly_before2 <- poly_before2 %>% st_set_crs(4326) 
+
+plt6 <- p2_only_clust %>% 
   ggplot() + 
   geom_sf(data = all_geo2, aes(geometry = geometry), inherit.aes = FALSE, color = 'grey45', fill = 'grey98') +
-  geom_point(data = min_clust_observed[min_clust_observed$min_year <= 2010,], aes(x = lon, y = lat), size = 0.1, color = 'grey35') +
+  geom_sf(data = poly_before2, aes(geometry = geometry), inherit.aes = FALSE, color = 'grey55', fill = NA) +
   geom_segment(aes(x = old_lon, y = old_lat, xend = new_lon, yend = new_lat, color = rate/1000),
-               alpha = 0.8,  arrow = arrow(length = unit(0.1,'cm'))) +
+               alpha = 0.8,  arrow = arrow(length = unit(0.12,'cm'))) +
+  geom_point(aes(x = new_lon, y = new_lat, color = rate/1000), size = 0.4) +
   theme_classic() +
   #scale_color_viridis_c("km/year", option = pal, limits = c(0, max(p2_only$rate)*1.05/1000), direction = -1) +
   scale_color_gradient2("km/year", low = "#fed98e", mid = "#ed5f4e", high = "black", midpoint = 5, limits = c(0,max(p2_only_clust$rate)*1.05/1000)) +
-  coord_sf(xlim = c(-126,-103), ylim = c(32.5,51.5)) +
+  coord_sf(xlim = c(-126,-103), ylim = c(32,51.5)) +
   xlab("Longitude") + ylab("Latitude")
 
-pdf("figures/rates_p2_only_clust2.pdf",height = 10, width = 8)
-plot_grid(plt3,plt4,nrow = 2, rel_heights = c(0.3, 1), align = "hv")
+
+pdf("figures/rates_p2_only_map.pdf",height = 10, width = 10)
+plt_map
+dev.off()
+
+###################
+#
+# CARDINAL DIRECTIONS
+#
+###################
+
+p2_only_clust$angles <- bearing(cbind(p2_only_clust$old_lon, p2_only_clust$old_lat), cbind(p2_only_clust$new_lon, p2_only_clust$new_lat))
+
+p2_only_clust <- p2_only_clust %>% mutate(compass_angles = ifelse(angles <0, 360 - abs(angles), angles))
+#p2_only_clust$compass_angles <- p2_only_clust$angles + 360
+p2_only_clust$angle_rad <- (90 - p2_only_clust$compass_angles)*pi/180
+
+p2_only_clust$x_end <- p2_only_clust$distm/1000 * cos(p2_only_clust$angle_rad)
+p2_only_clust$y_end <- p2_only_clust$distm/1000 * sin(p2_only_clust$angle_rad)
+
+plt_cardinal <- p2_only_clust %>% 
+  ggplot() +
+  geom_segment(aes(x = 0, y = 0, xend = x_end, yend = y_end, color = rate/1000),
+               arrow = arrow(length = unit(0.2, "cm")), linewidth = 0.5) +
+  coord_fixed(ylim = c(-340, 340), xlim = c(-340, 340)) +
+  geom_vline(xintercept = 0, linetype = "dashed", alpha = 0.5) +
+  geom_hline(yintercept = 0, linetype = "dashed", alpha = 0.5) +
+  labs(
+    x = "Kilometers West (-) / Kilometers East (+)",
+    y = "Kilometers South (-) / Kilometers North (+)"
+  ) +
+  theme_bw(base_size = 15) +
+  scale_color_gradient2("km/year", low = "#fed98e", mid = "#ed5f4e", high = "black", midpoint = 5, limits = c(0,max(p2_only_clust$rate)*1.05/1000))  +
+  scale_y_continuous(breaks = c(-300, -200, -100, 0, 100, 200, 300)) +
+  scale_x_continuous(breaks = c(-300, -200, -100, 0, 100, 200, 300))
+
+###################
+#
+# DISTANCES
+#
+###################
+
+p2_only_dist <- new_dist_p2 %>% filter(new_id %ni% c(211,179))
+
+median_distance2 <- median(p2_only_dist$distm/1000, na.rm=TRUE)
+
+min(p2_only_dist$distm, na.rm=TRUE)/1000
+max(p2_only_dist$distm, na.rm=TRUE)/1000
+
+new_p2_meds_dist <- p2_only_dist %>% mutate(n = 1) %>%
+  summarize(median_dist = median(distm),
+            mean_dist = mean(distm),
+            sum_n = sum(n),
+            sd_dist = sd(distm),
+            q025 = quantile(distm, probs = 0.025),
+            q05 = quantile(distm, probs = 0.05),
+            q95 = quantile(distm, probs = 0.95),
+            q975 = quantile(distm, probs = 0.975)) %>% 
+  mutate(se_dist = sd_dist/sqrt(sum_n))
+
+plt_dist <- p2_only_dist %>% 
+  ggplot() + aes(x = distm/1000, fill = after_stat(x), color = after_stat(x)) + geom_histogram(bins = 25) +
+  theme_bw(base_size = 15) +
+  #scale_x_log10(breaks = c(1e-4, 1e-3, 1e-2, 1e-1, 1, 10), labels = c('0.0001','0.001', "0.01", "0.1", "1", '10'), limits = c(1e-2,11)) +
+  geom_vline(xintercept = median_distance2, linetype = 'dashed', color = 'red') +
+  xlab("Nearest distance to new clusters (km)") + ylab("Count") +
+  scale_fill_gradient2("distance (km)", low = "#e0ecf4", mid = "#8c96c6", high = "#4d004b", midpoint = 80) +
+  scale_color_gradient2("distance (km)", low = "#e0ecf4", mid = "#8c96c6", high = "#4d004b", midpoint = 80) +
+  theme(legend.position = 'none') +
+  geom_text(data = new_p2_meds_dist, 
+            aes(x = 205, y = Inf,
+                label = paste0("Mean: ", 
+                               round(mean_dist/1000,1), " \u00B1 ", 
+                               round(se_dist/1000,1),
+                               "\n95%: (", round(q025/1000,1),",", round(q975/1000,1), ")")),
+            vjust = 1, color = 'black')
+
+
+pdf("figures/distance_rates_directions.pdf", height = 8, width = 16)
+plot_grid(plot_grid(plt_dist, plt_rates,nrow = 2, labels = c("A)", "B)"), label_fontface = "plain"),plt_cardinal,
+          labels = c("", "C)"), label_fontface = "plain",
+          nrow = 1, rel_widths = c(0.6,1))
 dev.off()
