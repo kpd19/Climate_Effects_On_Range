@@ -171,3 +171,45 @@ avg5_means %>%
   theme(legend.position = 'bottom',plot.title = element_text(hjust = 0.5)) + xlab("Year") + 
   ylab("Regional average")
 dev.off()
+
+
+#############
+#
+# Calculating averages
+# for summary plot
+#
+#############
+
+mean_t2m_hist <- h_avgs %>% filter(year >= 1985) %>% mutate(period = ifelse(year <= 2010, "p1", "p2")) %>%  
+  group_by(lat,lon,period) %>% summarize(mean_t2m = mean(mean_t2m)) %>% pivot_wider(values_from = mean_t2m, names_from = period)
+
+mean_t2m_cc <- cc_avgs %>% mutate(decade = ceiling(year/10)*10) %>% 
+  group_by(lat,lon,decade,model) %>% summarize(mean_t2m = mean(mean_t2m))
+
+mean_t2m_comp <- merge(mean_t2m_cc, mean_t2m_hist)
+
+mean_t2m_comp <- mean_t2m_comp %>% mutate(diff_p1 = mean_t2m - p1,
+                         diff_p2 = mean_t2m - p2)
+
+mean_differences <- mean_t2m_comp %>% group_by(model,decade) %>% summarise(mean_diff_p1 = mean(diff_p1),
+                                                       mean_diff_p2 = mean(diff_p2))
+
+mean_differences %>% group_by(decade) %>% 
+  summarize(mean = mean(mean_diff_p1), 
+            sd = sd(mean_diff_p1)) %>%
+  ggplot() + aes(x = decade, y = mean) + geom_point() + 
+  geom_errorbar(aes(x = decade, ymin = mean - sd, ymax = mean + sd))
+
+
+mean_models <- mean_differences %>% group_by(decade) %>% 
+  summarize(mean = mean(mean_diff_p1), 
+            sd = sd(mean_diff_p1)) 
+
+write_csv(mean_models, "data/mean_differences_decade.csv")
+write_csv(mean_differences, "data/mean_differences_decade_model.csv")
+
+
+hist_diff <- mean_t2m_hist %>% mutate(diff_hist = p2-p1) %>% 
+  ungroup() %>% summarise(mean_diff = mean(diff_hist),
+                          sd_diff = sd(diff_hist))
+write_csv(hist_diff, "data/hist_differences.csv")
