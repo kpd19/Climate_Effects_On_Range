@@ -3,7 +3,11 @@
 ################################################
 
 ## Install multiple packages
-install.packages(c("tidyverse","gridExtra","raster","sp",
-                   "geodata","dismo","deldir",'geonames',
-                   'randomForest','MESS','scico','sf', 'cowplot'),
-                 dependencies = T)
+install.packages(c("tidyverse",
+                   "raster","sp",'sf', 
+                   "geosphere", "geodata", 'geonames',
+                   'randomForest',
+                   "foreach",  "doMPI", "doRNG",
+                   "MESS", "pROC", "zoo", "deldir", "scale",
+                   "scico", "cowplot", "gridExtra", , "RColorBrewer"),
+                   dependencies = T)
