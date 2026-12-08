@@ -321,3 +321,49 @@ range_vals <- range_vals %>% mutate(dig = floor(log10(abs(value)))+1) %>%
   mutate(param = factor(param, levels = imp_vars)) %>% arrange(param)
 
 write_csv(range_vals, 'data/range_parameters.csv')
+
+
+################
+################
+################
+
+var_names_con <- var_names %>% filter(category == "climatic variable") %>%
+  select(variables, name) %>% 
+  rename(grand = variables)
+
+df1 <- data.frame(grand = params, variables = params, type2 = "Concurrent")
+df2 <- data.frame(grand = params, variables = paste0(params, "_lag"), type2 = "Lagged")
+df3 <- rbind(df1,df2)
+
+vi_int <- merge(df3, vi35)
+
+split_35_2 <- merge(split_35, vi_int, by.x = c("param"), by.y = c("variables"))
+
+split_35_2 <- merge(split_35_2, var_names_con)
+
+avg_vi <- split_35_2 %>% group_by(grand) %>% summarize(avg_gini = mean(MeanDecreaseGini)) 
+avg_vi <- merge(avg_vi, var_names_con)
+
+avg_vi <- avg_vi %>% arrange(desc(avg_gini))
+
+pdf("figures/compare_lagged_pds.pdf",height = 8, width = 12)
+plt_pres <- split_35_2 %>% filter(outcome == 'present') %>% 
+  mutate(value = as.numeric(value)) %>% 
+  mutate(name = factor(name, levels = avg_vi$name)) %>% 
+  ggplot() + aes(x = value, y = yhat, color = type2, group = type2) +
+  geom_line(size = 1.2) + theme_bw() + 
+  facet_wrap(~name, scales = 'free',nrow = 2) +
+  scale_color_brewer("Weather\nvariable", palette = "Dark2") + 
+  ylab(expression("Estimated presence ("*hat(y)*")")) + 
+  ggtitle("Present observations")
+plt_abs <- split_35_2 %>% filter(outcome == 'absent') %>% 
+  mutate(value = as.numeric(value)) %>% 
+  mutate(name = factor(name, levels = avg_vi$name)) %>% 
+  ggplot() + aes(x = value, y = yhat, color = type2, group = type2) +
+  geom_line(size = 1.2) + theme_bw() + 
+  facet_wrap(~name, scales = 'free',nrow = 2) +
+  scale_color_brewer("Weather\nvariable", palette = "Dark2") + 
+  ylab(expression("Estimated presence ("*hat(y)*")"))+ 
+  ggtitle("Absent observations")
+plot_grid(plt_pres, plt_abs,nrow = 2)
+dev.off()

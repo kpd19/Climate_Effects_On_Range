@@ -183,6 +183,8 @@ for(p2 in params){
 
 auto_all <- auto_all %>% mutate(lag = -lag)
 
+write_csv(auto_all,"data/spatial_autocor_all_scaled.csv")
+
 auto_all <- merge(auto_all, vi35)
 
 auto_lag_means <- auto_all %>% group_by(name,lag) %>% summarize(mean_mi = mean(morans_i),
