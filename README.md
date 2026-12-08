@@ -1,6 +1,6 @@
 # Summary
 
-This library contains code used in the manuscript titled Climate Change Driven Range Expansion in a Forest Pest Depends on Both Current and Historical Weather. This paper uses field and citizen science collected data to explore the effects of habitat and weather features on the range of populations of the Douglas-fir tussock moth. The model and analysis are implemented in R and Python. 
+This library contains code used in the manuscript titled "Dispersal and climate variability shape recent and projected range expansion of a forest pest". This paper uses field and citizen science collected data to explore the effects of habitat and weather features on the range of populations of the Douglas-fir tussock moth. The model and analysis are implemented in R and Python. 
 
 ## Requirements and Setup
 
